@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}</style>
+<title>RESIST ALERT AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<style>
+/* Layout concept: a monitoring console. Controls and KPIs on top, curve and alert side by side,
+   then the investigation (timeline, ranked sources), then the exposure network. */
+:root{
+  --bg:#F2F5F7; --surface:#FFFFFF; --surface2:#E9EEF2; --line:#D2DAE2;
+  --fg:#14212E; --muted:#4C5B6B;
+  --accent:#0B7285; --accent-soft:#DDEFF2; --accent-fg:#FFFFFF;
+  --alert:#B3382B; --alert-soft:#FBE7E4;
+  --warn:#8A5A00; --warn-soft:#FFF1D6;
+  --ok:#1E7A4F; --ok-soft:#DFF3E8;
+  --c-icu:#0B5C6B; --c-surg:#5B7FA6; --c-med:#B8C4D0;
+  --on-icu:#FFFFFF; --on-surg:#FFFFFF; --on-med:#14212E;
+  --font:'IBM Plex Sans Arabic',Tahoma,'Segoe UI',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1721; --surface:#15222F; --surface2:#1C2C3B; --line:#2A3C4E;
+    --fg:#E6EEF5; --muted:#9FB2C5;
+    --accent:#3CC3D3; --accent-soft:#12333A; --accent-fg:#06222A;
+    --alert:#FF7B6B; --alert-soft:#3A1D1B;
+    --warn:#F2B544; --warn-soft:#3A2D10;
+    --ok:#5FD39B; --ok-soft:#14352A;
+    --c-icu:#2FA7B8; --c-surg:#7D9FC6; --c-med:#4A5E72;
+    --on-icu:#06222A; --on-surg:#0E1721; --on-med:#E6EEF5;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1721; --surface:#15222F; --surface2:#1C2C3B; --line:#2A3C4E;
+  --fg:#E6EEF5; --muted:#9FB2C5;
+  --accent:#3CC3D3; --accent-soft:#12333A; --accent-fg:#06222A;
+  --alert:#FF7B6B; --alert-soft:#3A1D1B;
+  --warn:#F2B544; --warn-soft:#3A2D10;
+  --ok:#5FD39B; --ok-soft:#14352A;
+  --c-icu:#2FA7B8; --c-surg:#7D9FC6; --c-med:#4A5E72;
+  --on-icu:#06222A; --on-surg:#0E1721; --on-med:#E6EEF5;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--fg);
+  font-family:var(--font); font-size:16px; line-height:1.6;
+  padding-block:20px 32px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+.app{max-width:1280px;margin:0 auto}
+button,select,input{font-family:inherit}
+code,.mono{font-family:var(--mono);font-size:.92em}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.top{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-start;justify-content:space-between;margin-bottom:16px}
+.top h1{font-size:32px;line-height:1.2;margin:0;font-weight:700;letter-spacing:.01em}
+.top .sub{margin:6px 0 10px;color:var(--muted);max-width:62ch;text-wrap:balance}
+.sim{display:inline-flex;align-items:center;gap:8px;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);border-radius:999px;padding:4px 14px;font-weight:600;font-size:14px}
+.seg{display:inline-flex;background:var(--surface2);border-radius:999px;padding:4px;gap:4px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;color:var(--fg);padding:8px 16px;border-radius:999px;font-weight:600;font-size:15px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg)}
+
+.controls{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px}
+.btn{font-weight:600;font-size:15px;border:1px solid var(--line);background:var(--surface2);color:var(--fg);border-radius:10px;padding:8px 18px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.slider-wrap{flex:1 1 260px;min-width:0;direction:ltr;position:relative;padding-top:10px}
+.slider-wrap input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.tick{position:absolute;top:0;width:3px;height:14px;border-radius:2px;background:var(--alert);margin-left:-1px}
+.day-label{font-variant-numeric:tabular-nums;font-weight:600;min-width:9ch}
+.spd{display:inline-flex;gap:8px;align-items:center;color:var(--muted);font-size:14px}
+.spd select{background:var(--surface2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:0}
+.kpi .v{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25}
+.kpi .l{color:var(--muted);font-size:14px}
+.kpi.status .v{font-size:22px;padding-top:4px}
+.state-ok{color:var(--ok)} .state-alert{color:var(--alert)}
+
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;min-width:0}
+.c7{grid-column:span 7} .c5{grid-column:span 5} .c12{grid-column:span 12}
+.card h2{font-size:18px;margin:0 0 2px;font-weight:700}
+.card .hint{color:var(--muted);font-size:14px;margin:0 0 12px}
+.card.alerting{border-color:var(--alert);box-shadow:0 0 0 3px var(--alert-soft)}
+
+.scroll{overflow-x:auto}
+svg.chart{display:block;width:100%;min-width:560px;height:auto;direction:rtl}
+svg .t{fill:var(--muted);font-size:12px}
+svg .tb{fill:var(--fg);font-size:13px;font-weight:600}
+svg .mono{font-family:var(--mono)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;color:var(--muted);font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:4px;display:inline-block}
+.sw.icu{background:var(--c-icu)} .sw.surg{background:var(--c-surg)} .sw.med{background:var(--c-med)}
+.sw.dia{background:var(--alert);transform:rotate(45deg) scale(.8);border-radius:2px}
+.sw.dot{background:var(--alert);border-radius:50%}
+.sw.ul{height:4px;background:var(--alert);border-radius:2px}
+
+.placeholder{padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);text-align:center;text-wrap:balance}
+.status-line{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;margin:0 0 8px}
+.dot-ok{width:12px;height:12px;border-radius:50%;background:var(--ok);display:inline-block}
+.chip{display:inline-block;padding:1px 10px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.6;white-space:nowrap}
+.chip.alert{background:var(--alert-soft);color:var(--alert)}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.info{background:var(--accent-soft);color:var(--accent)}
+.chip.mute{background:var(--surface2);color:var(--muted)}
+.alert-title{font-size:20px;font-weight:700;margin:6px 0 10px;color:var(--alert)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 12px;font-size:15px}
+.facts dt{color:var(--muted)} .facts dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.actions{margin:6px 0 0;padding-inline-start:20px;font-size:15px}
+.actions li{margin-bottom:4px}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+
+.rank{display:flex;flex-direction:column;gap:8px}
+.rank-row{display:block;width:100%;text-align:start;background:var(--surface2);color:var(--fg);border:2px solid transparent;border-radius:12px;padding:10px 12px;cursor:pointer}
+.rank-row.sel{border-color:var(--alert);background:var(--alert-soft)}
+.rr-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rr-n{font-weight:700;color:var(--muted);min-width:1.2em;font-variant-numeric:tabular-nums}
+.rr-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+.rr-p{font-family:var(--mono);font-size:13px;color:var(--muted);margin-inline-start:auto}
+.rr-meters{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;margin-top:8px;font-size:13px;color:var(--muted);align-items:center}
+.trk{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.fill{height:100%;border-radius:4px}
+.fill.a{background:var(--accent)} .fill.m{background:var(--muted)}
+.rr-meters .num{font-variant-numeric:tabular-nums;color:var(--fg);font-weight:600}
+
+.foot{margin-top:20px;color:var(--muted);font-size:13px;max-width:100ch}
+.foot strong{color:var(--fg)}
+
+@media (max-width: 900px){
+  .c7,.c5{grid-column:span 12}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .top h1{font-size:26px}
+}
+@media (prefers-reduced-motion: no-preference){
+  .card{transition:border-color .2s, box-shadow .2s}
+}
+</style>
+
+<div class="app" dir="rtl" lang="ar">
+  <header class="top">
+    <div>
+      <h1>RESIST ALERT AI</h1>
+      <p class="sub">نموذج أولي تفاعلي يربط نتائج المختبر بحركة المرضى والتعرّضات المشتركة لكشف تجمّعات العدوى المقاوِمة وتتبّع مصدرها.</p>
+      <span class="sim">بيانات محاكاة بالكامل · أداة دعم قرار وليست جهازاً طبياً</span>
+    </div>
+    <div class="seg" role="group" aria-label="السيناريو">
+      <button id="scOutbreak" type="button" aria-pressed="true">سيناريو: تفشٍّ مزروع</button>
+      <button id="scNone" type="button" aria-pressed="false">سيناريو: بدون تفشٍّ</button>
+    </div>
+  </header>
+
+  <section class="controls" aria-label="التحكم في المحاكاة">
+    <button id="playBtn" class="btn primary" type="button">تشغيل</button>
+    <button id="resetBtn" class="btn" type="button">إعادة</button>
+    <div class="slider-wrap">
+      <span class="tick" id="tick" hidden></span>
+      <input id="daySlider" type="range" min="1" max="60" value="1" aria-label="اليوم">
+    </div>
+    <span class="day-label" id="dayLabel">اليوم 1 / 60</span>
+    <button id="jumpBtn" class="btn" type="button" hidden>اذهب إلى يوم التنبيه</button>
+    <label class="spd">السرعة
+      <select id="speed">
+        <option value="420">بطيئة</option>
+        <option value="220" selected>عادية</option>
+        <option value="90">سريعة</option>
+      </select>
+    </label>
+  </section>
+
+  <section class="kpis" aria-label="مؤشرات اليوم">
+    <div class="kpi"><div class="v" id="kInhouse">0</div><div class="l">مرضى منوَّمون الآن</div></div>
+    <div class="kpi"><div class="v" id="kCult">0</div><div class="l">مزارع أُخذت حتى اليوم</div></div>
+    <div class="kpi"><div class="v" id="kRes">0</div><div class="l">عزلات مقاوِمة</div></div>
+    <div class="kpi status"><div class="v" id="kState">مراقبة مستمرة</div><div class="l">حالة النظام</div></div>
+  </section>
+
+  <main class="grid">
+    <section class="card c7" id="curveCard">
+      <h2>العزلات المقاوِمة أسبوعياً</h2>
+      <p class="hint">كل عمود أسبوع من أسابيع المحاكاة، ويُقسَّم حسب القسم.</p>
+      <div class="scroll"><svg id="curve" class="chart" role="img" aria-label="رسم بياني بالأعمدة لعدد العزلات المقاومة أسبوعياً حسب القسم"></svg></div>
+      <div class="legend">
+        <span><i class="sw icu"></i>العناية المركزة</span>
+        <span><i class="sw surg"></i>الجراحة</span>
+        <span><i class="sw med"></i>الباطنة</span>
+      </div>
+    </section>
+
+    <section class="card c5" id="alertCard" aria-live="polite">
+      <h2>التنبيه</h2>
+      <div id="alertBody"></div>
+    </section>
+
+    <section class="card c7" id="timelineCard">
+      <h2>مسار الحالات: المختبر والحركة والتعرّضات</h2>
+      <p class="hint">كل صف مريض: إقامته في الأقسام والغرف، والإجراءات بالمعدّات، ويوم المزرعة الإيجابية.</p>
+      <div id="timelineBody"></div>
+    </section>
+
+    <section class="card c5" id="rankCard">
+      <h2>المصادر المحتملة المشتركة</h2>
+      <p class="hint">هل التعرّض أشيع بين الحالات منه بين المرضى الآخرين في القسم؟ اضغط عنصراً لإبرازه في المخططين.</p>
+      <div id="rank" class="rank"></div>
+    </section>
+
+    <section class="card c12" id="netCard">
+      <h2>شبكة التعرّضات المشتركة</h2>
+      <p class="hint">كل خط يصل مريضاً بعنصر تعرّض له قبل مزرعته الإيجابية.</p>
+      <div id="netBody"></div>
+    </section>
+  </main>
+
+  <p class="foot"><strong>للتوضيح:</strong> البيانات كلها مولَّدة بالحاسوب لعرض الفكرة، والسيناريو مصمَّم لإظهارها. الإحصاءات (توزيع بواسون لكشف التجمّع، واختبار فيشر الدقيق لترتيب التعرّضات) تُحسب فعلياً داخل هذه الصفحة على تلك البيانات، ولا تدل على أداء سريري. الترتيب يدل على الاشتباه وليس على إثبات السبب، ويحتاج إلى تحقّق ميداني ومخبري من فريق مكافحة العدوى.</p>
+</div>
+
+<script>
+/* ===== RESIST ALERT AI demo logic. All data below is simulated. ===== */
+var DAYS = 60;
+var BASELINE_DAYS = 28;
+var WINDOW = 14;
+var MIN_CASES = 3;
+var ALPHA = 0.01;
+var LAMBDA_FLOOR = 0.3;
+
+var WARD_IDS = ['ICU', 'SURG', 'MED'];
+var WARDS = {
+  ICU:  { name: 'العناية المركزة', rooms: ['I1','I2','I3','I4','I5','I6'], nurses: ['N1','N2','N3'] },
+  SURG: { name: 'الجراحة', rooms: ['S1','S2','S3','S4','S5','S6','S7','S8'], nurses: ['N4','N5','N6'] },
+  MED:  { name: 'الباطنة', rooms: ['M1','M2','M3','M4','M5','M6','M7','M8'], nurses: ['N7','N8','N9'] }
+};
+var VENTS = ['VENT-1','VENT-2','VENT-3','VENT-4'];
+var ORGS = {
+  KP: { name: 'Klebsiella pneumoniae', res: 'مقاوِمة للكاربابينيم (CRE)' },
+  EC: { name: 'E. coli', res: 'ESBL' },
+  SA: { name: 'S. aureus', res: 'MRSA' },
+  PA: { name: 'P. aeruginosa', res: 'مقاوِمة متعددة' },
+  AB: { name: 'A. baumannii', res: 'مقاوِمة للكاربابينيم (CRAB)' }
+};
+var ORG_IDS = ['KP','EC','SA','PA','AB'];
+
+function itemInfo(id) {
+  if (/^[ISM]\d$/.test(id)) return { type: 'room', label: 'غرفة ' + id };
+  if (/^N\d$/.test(id)) return { type: 'staff', label: 'كادر تمريضي ' + id };
+  if (id === 'BRONCH-A') return { type: 'equip', label: 'منظار قصبي A' };
+  if (id === 'BRONCH-B') return { type: 'equip', label: 'منظار قصبي B' };
+  if (id === 'US-1') return { type: 'equip', label: 'جهاز سونار' };
+  if (/^VENT-\d$/.test(id)) return { type: 'equip', label: 'جهاز تنفس ' + id.slice(-1) };
+  return { type: 'equip', label: id };
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function generate(withOutbreak, seed) {
+  var rnd = mulberry32(seed);
+  var patients = [];
+  var count = 0;
+  function ri(a, b) { return a + Math.floor(rnd() * (b - a + 1)); }
+  function pick(arr) { return arr[Math.floor(rnd() * arr.length)]; }
+  function newPatient() {
+    count++;
+    return { id: 'P' + (count < 10 ? '00' : count < 100 ? '0' : '') + count, age: ri(22, 86), stays: [], exposures: [], cultures: [], outbreak: false };
+  }
+  function addStay(p, ward, from, to, room) {
+    room = room || pick(WARDS[ward].rooms);
+    p.stays.push({ ward: ward, room: room, from: from, to: to });
+    p.exposures.push({ item: room, type: 'room', from: from, to: to });
+  }
+  function addStaff(p, ward, from, to) {
+    var ns = WARDS[ward].nurses;
+    var chosen = [];
+    ns.forEach(function (n) {
+      var prob = (ward === 'ICU' && n === 'N3') ? 0.8 : 0.5;
+      if (rnd() < prob) chosen.push(n);
+    });
+    if (!chosen.length) chosen.push(pick(ns));
+    chosen.forEach(function (n) { p.exposures.push({ item: n, type: 'staff', from: from, to: to }); });
+  }
+  function addEquip(p, s) {
+    if (s.ward === 'ICU' && rnd() < 0.7) {
+      var d = Math.min(s.to, s.from + ri(0, 1));
+      p.exposures.push({ item: pick(VENTS), type: 'equip', from: d, to: d });
+    }
+    if ((s.ward === 'ICU' || s.ward === 'SURG') && rnd() < 0.12) {
+      var d2 = ri(s.from, s.to);
+      p.exposures.push({ item: pick(['BRONCH-A', 'BRONCH-A', 'BRONCH-B']), type: 'equip', from: d2, to: d2 });
+    }
+    if (rnd() < 0.2) {
+      var d3 = ri(s.from, s.to);
+      p.exposures.push({ item: 'US-1', type: 'equip', from: d3, to: d3 });
+    }
+  }
+
+  for (var i = 0; i < 110; i++) {
+    var p = newPatient();
+    var r = rnd();
+    var ward = r < 0.3 ? 'ICU' : (r < 0.65 ? 'SURG' : 'MED');
+    var adm = ri(1, 58);
+    var los = ward === 'ICU' ? ri(4, 12) : (ward === 'SURG' ? ri(3, 9) : ri(3, 10));
+    var end = adm + los - 1;
+    if (rnd() < 0.2) {
+      var mid = adm + Math.floor(los / 2);
+      var others = WARD_IDS.filter(function (w) { return w !== ward; });
+      addStay(p, ward, adm, mid - 1);
+      addStay(p, pick(others), mid, end);
+    } else {
+      addStay(p, ward, adm, end);
+    }
+    p.stays.forEach(function (s) { addStaff(p, s.ward, s.from, s.to); addEquip(p, s); });
+    if (rnd() < 0.35) {
+      var s0 = p.stays[0];
+      p.cultures.push({ day: Math.min(DAYS, ri(s0.from, s0.to)), org: pick(ORG_IDS), resistant: rnd() < 0.12, ward: s0.ward });
+    }
+    patients.push(p);
+  }
+
+  if (withOutbreak) {
+    var r2 = mulberry32(seed * 7919 + 13);
+    var ri2 = function (a, b) { return a + Math.floor(r2() * (b - a + 1)); };
+    var pick2 = function (arr) { return arr[Math.floor(r2() * arr.length)]; };
+    var procDays = [31, 33, 34, 37, 40, 42, 44];
+    procDays.forEach(function (pd, idx) {
+      var q = newPatient();
+      q.outbreak = true;
+      var from = pd - ri2(1, 3), to = pd + ri2(6, 10);
+      var room = (idx === 1 || idx === 4) ? 'I3' : pick2(WARDS.ICU.rooms.filter(function (x) { return x !== 'I3'; }));
+      addStay(q, 'ICU', from, to, room);
+      if (idx !== 2) q.exposures.push({ item: 'N3', type: 'staff', from: from, to: to });
+      q.exposures.push({ item: pick2(['N1', 'N2']), type: 'staff', from: from, to: to });
+      if (r2() < 0.7) q.exposures.push({ item: pick2(VENTS), type: 'equip', from: from, to: from });
+      q.exposures.push({ item: 'BRONCH-B', type: 'equip', from: pd, to: pd });
+      q.cultures.push({ day: pd + ri2(2, 4), org: 'KP', resistant: true, ward: 'ICU' });
+      patients.push(q);
+    });
+    [35, 41].forEach(function (d) {
+      var q = newPatient();
+      addStay(q, 'ICU', d - 2, d + 6, pick2(WARDS.ICU.rooms));
+      q.exposures.push({ item: pick2(['N1', 'N2']), type: 'staff', from: d - 2, to: d + 6 });
+      q.exposures.push({ item: 'BRONCH-B', type: 'equip', from: d, to: d });
+      q.cultures.push({ day: d + 3, org: 'KP', resistant: false, ward: 'ICU' });
+      patients.push(q);
+    });
+  }
+
+  var isolates = [];
+  patients.forEach(function (p) {
+    p.cultures.forEach(function (c) {
+      if (c.resistant) isolates.push({ pid: p.id, day: c.day, org: c.org, ward: c.ward });
+    });
+  });
+  isolates.sort(function (a, b) { return a.day - b.day; });
+
+  var baseline = {};
+  WARD_IDS.forEach(function (w) {
+    ORG_IDS.forEach(function (o) {
+      var n = isolates.filter(function (x) { return x.ward === w && x.org === o && x.day <= BASELINE_DAYS; }).length;
+      baseline[w + '|' + o] = Math.max(LAMBDA_FLOOR, n / (BASELINE_DAYS / WINDOW));
+    });
+  });
+
+  var byId = {};
+  patients.forEach(function (p) { byId[p.id] = p; });
+  return { patients: patients, byId: byId, isolates: isolates, baseline: baseline, outbreak: !!withOutbreak, seed: seed };
+}
+
+function poissonTail(k, lam) {
+  var term = Math.exp(-lam), sum = 0, i;
+  for (i = 0; i < k; i++) { term *= lam / (i + 1); }
+  for (i = k; i < k + 60; i++) { sum += term; term *= lam / (i + 1); }
+  return Math.min(1, sum);
+}
+
+function clustersAt(data, day) {
+  var out = [];
+  WARD_IDS.forEach(function (w) {
+    ORG_IDS.forEach(function (o) {
+      var start = day - WINDOW + 1;
+      var inWin = data.isolates.filter(function (x) { return x.ward === w && x.org === o && x.day >= start && x.day <= day; });
+      var seen = {}, k = 0;
+      inWin.forEach(function (x) { if (!seen[x.pid]) { seen[x.pid] = 1; k++; } });
+      if (k >= MIN_CASES) {
+        var lam = data.baseline[w + '|' + o];
+        var p = poissonTail(k, lam);
+        if (p < ALPHA) out.push({ ward: w, org: o, k: k, lambda: lam, p: p, startDay: start, day: day });
+      }
+    });
+  });
+  out.sort(function (a, b) { return a.p - b.p; });
+  return out;
+}
+
+function firstAlert(data) {
+  for (var d = 1; d <= DAYS; d++) {
+    var c = clustersAt(data, d);
+    if (c.length) return { day: d, cluster: c[0] };
+  }
+  return null;
+}
+
+var LF = [0];
+for (var li = 1; li <= 600; li++) LF[li] = LF[li - 1] + Math.log(li);
+function logC(n, k) { return LF[n] - LF[k] - LF[n - k]; }
+function fisherGreater(a, n, b, m) {
+  var N = n + m, K = a + b, p = 0;
+  for (var i = a; i <= Math.min(n, K); i++) {
+    if (n - i > N - K) continue;
+    p += Math.exp(logC(K, i) + logC(N - K, n - i) - logC(N, n));
+  }
+  return Math.min(1, p);
+}
+
+function exposedSet(p, from, to) {
+  var set = {};
+  p.exposures.forEach(function (e) { if (e.from <= to && e.to >= from) set[e.item] = true; });
+  return set;
+}
+
+function investigate(data, org, ward, startDay, day) {
+  var caseIso = {};
+  data.isolates.forEach(function (x) {
+    if (x.org === org && x.ward === ward && x.day >= startDay && x.day <= day && !caseIso[x.pid]) caseIso[x.pid] = x;
+  });
+  var cases = Object.keys(caseIso).map(function (pid) { return { p: data.byId[pid], iso: caseIso[pid] }; });
+  var controls = data.patients.filter(function (p) {
+    return !caseIso[p.id] && p.stays.some(function (s) { return s.ward === ward && s.from <= day && s.to >= startDay; });
+  });
+  var caseSets = cases.map(function (c) { return exposedSet(c.p, c.iso.day - 10, c.iso.day); });
+  var ctrlSets = controls.map(function (p) { return exposedSet(p, startDay, day); });
+  var items = {};
+  caseSets.forEach(function (s) { Object.keys(s).forEach(function (k) { items[k] = true; }); });
+  var n = cases.length, m = controls.length;
+  var cands = Object.keys(items).map(function (item) {
+    var a = caseSets.filter(function (s) { return s[item]; }).length;
+    var b = ctrlSets.filter(function (s) { return s[item]; }).length;
+    return { item: item, info: itemInfo(item), a: a, n: n, b: b, m: m, p: fisherGreater(a, n, b, m) };
+  }).filter(function (c) { return c.a >= 2; });
+  cands.sort(function (x, y) { return x.p - y.p || y.a - x.a || (x.item < y.item ? -1 : 1); });
+  return { cases: cases, caseSets: caseSets, controls: controls, candidates: cands, n: n, m: m };
+}
+
+function weeklyCounts(data, day) {
+  var weeks = Math.ceil(DAYS / 7);
+  var out = [];
+  for (var w = 0; w < weeks; w++) {
+    var row = { week: w + 1, from: w * 7 + 1, to: Math.min(DAYS, w * 7 + 7), ICU: 0, SURG: 0, MED: 0 };
+    data.isolates.forEach(function (x) { if (x.day >= row.from && x.day <= row.to && x.day <= day) row[x.ward]++; });
+    out.push(row);
+  }
+  return out;
+}
+
+function stats(data, day) {
+  var admitted = 0, cultures = 0, resistant = 0, inhouse = 0;
+  data.patients.forEach(function (p) {
+    if (p.stays[0].from <= day) admitted++;
+    if (p.stays.some(function (s) { return s.from <= day && s.to >= day; })) inhouse++;
+    p.cultures.forEach(function (c) { if (c.day <= day) { cultures++; if (c.resistant) resistant++; } });
+  });
+  return { admitted: admitted, cultures: cultures, resistant: resistant, inhouse: inhouse };
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { generate: generate, clustersAt: clustersAt, firstAlert: firstAlert, investigate: investigate, weeklyCounts: weeklyCounts, stats: stats, DAYS: DAYS };
+}
+/* ===== UI ===== */
+var NS = 'http://www.w3.org/2000/svg';
+var state = { outbreak: true, seed: 7, day: 1, playing: false, data: null, alertInfo: null, pausedForAlert: false, selected: null, timer: null, speed: 220 };
+var TYPE_LABEL = { room: 'غرفة', staff: 'كادر', equip: 'معدّة' };
+var WARD_CLASS = { ICU: 'icu', SURG: 'surg', MED: 'med' };
+
+function $(id) { return document.getElementById(id); }
+function S(tag, attrs, parent, text) {
+  var e = document.createElementNS(NS, tag);
+  if (tag === 'text') {
+    // The charts inherit direction: rtl, where SVG text-anchor start/end are mirrored.
+    // Callers use visual meaning (start = left edge at x, end = right edge at x); map it here.
+    var a = attrs['text-anchor'] || 'start';
+    attrs['text-anchor'] = a === 'start' ? 'end' : (a === 'end' ? 'start' : a);
+  }
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function H(tag, cls, text, parent) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+function fmtP(p) { return p < 0.001 ? 'p < 0.001' : 'p = ' + (p < 0.01 ? p.toFixed(3) : p.toFixed(2)); }
+function alertShown() { return !!(state.alertInfo && state.day >= state.alertInfo.day); }
+function getInv() {
+  if (!alertShown()) return null;
+  var c = state.alertInfo.cluster;
+  return investigate(state.data, c.org, c.ward, c.startDay, state.day);
+}
+function selectedItem(inv) {
+  if (!inv) return null;
+  return state.selected || (inv.candidates[0] ? inv.candidates[0].item : null);
+}
+
+/* ---------- controls and KPIs ---------- */
+function renderControls() {
+  $('dayLabel').textContent = 'اليوم ' + state.day + ' / ' + DAYS;
+  $('daySlider').value = state.day;
+  $('playBtn').textContent = state.playing ? 'إيقاف مؤقت' : (state.day >= DAYS ? 'إعادة التشغيل' : 'تشغيل');
+  var shown = alertShown();
+  $('jumpBtn').hidden = !(state.alertInfo && !shown);
+  var tick = $('tick');
+  if (shown) {
+    tick.hidden = false;
+    tick.style.left = 'calc(8px + (100% - 16px) * ' + ((state.alertInfo.day - 1) / (DAYS - 1)) + ')';
+  } else {
+    tick.hidden = true;
+  }
+  $('scOutbreak').setAttribute('aria-pressed', state.outbreak ? 'true' : 'false');
+  $('scNone').setAttribute('aria-pressed', state.outbreak ? 'false' : 'true');
+}
+
+function renderKpis() {
+  var st = stats(state.data, state.day);
+  $('kInhouse').textContent = st.inhouse;
+  $('kCult').textContent = st.cultures;
+  $('kRes').textContent = st.resistant;
+  var ks = $('kState');
+  var on = alertShown();
+  ks.textContent = on ? 'تنبيه نشط' : 'مراقبة مستمرة';
+  ks.className = 'v ' + (on ? 'state-alert' : 'state-ok');
+}
+
+/* ---------- weekly curve ---------- */
+function renderCurve() {
+  var svg = $('curve');
+  clear(svg);
+  var W = 720, Ht = 280, L = 44, R = 16, T = 28, B = 44, iw = W - L - R, ih = Ht - T - B;
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Ht);
+  var full = weeklyCounts(state.data, DAYS), cur = weeklyCounts(state.data, state.day);
+  var maxY = 4;
+  full.forEach(function (w) { maxY = Math.max(maxY, w.ICU + w.SURG + w.MED); });
+  maxY = Math.ceil(maxY / 2) * 2;
+  function X(d) { return L + (d - 1) / DAYS * iw; }
+  function Y(v) { return T + ih - (v / maxY) * ih; }
+  for (var v = 0; v <= maxY; v += 2) {
+    S('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), style: 'stroke:var(--line)' }, svg);
+    S('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 't' }, svg, String(v));
+  }
+  S('text', { x: L, y: 16, class: 't' }, svg, 'عدد العزلات المقاوِمة في الأسبوع');
+  cur.forEach(function (w) {
+    var x0 = X(w.from) + 3, x1 = X(w.to + 1) - 3, base = 0;
+    ['ICU', 'SURG', 'MED'].forEach(function (k) {
+      var c = w[k];
+      if (!c) return;
+      S('rect', { x: x0, y: Y(base + c), width: x1 - x0, height: Y(base) - Y(base + c), rx: 3, style: 'fill:var(--c-' + WARD_CLASS[k] + ')' }, svg);
+      base += c;
+    });
+    S('text', { x: (x0 + x1) / 2, y: Ht - B + 18, 'text-anchor': 'middle', class: 't' }, svg, String(w.week));
+  });
+  S('text', { x: L + iw / 2, y: Ht - 8, 'text-anchor': 'middle', class: 't' }, svg, 'الأسبوع (7 أيام)');
+  S('line', { x1: X(state.day + 0.5), x2: X(state.day + 0.5), y1: T - 4, y2: T + ih, style: 'stroke:var(--fg);stroke-dasharray:4 4;opacity:.55' }, svg);
+  if (alertShown()) {
+    var ax = X(state.alertInfo.day + 0.5);
+    S('line', { x1: ax, x2: ax, y1: T - 4, y2: T + ih, style: 'stroke:var(--alert);stroke-width:2' }, svg);
+    var anchor = ax > W - 120 ? 'end' : 'start';
+    S('text', { x: anchor === 'end' ? ax - 6 : ax + 6, y: T + 6, 'text-anchor': anchor, class: 'tb', style: 'fill:var(--alert)' }, svg, 'تنبيه · يوم ' + state.alertInfo.day);
+  }
+}
+
+/* ---------- alert card ---------- */
+function renderAlert() {
+  var card = $('alertCard'), body = $('alertBody');
+  clear(body);
+  var inv = getInv();
+  card.classList.toggle('alerting', !!inv);
+  if (!inv) {
+    var sl = H('p', 'status-line', null, body);
+    H('span', 'dot-ok', null, sl);
+    H('span', null, 'مراقبة مستمرة', sl);
+    H('p', null, 'لا توجد إشارة غير اعتيادية حتى هذا اليوم.', body);
+    H('p', 'note', 'يفحص النظام كل جرثومة في كل قسم يومياً، وينبّه عند ظهور ' + MIN_CASES + ' حالات أو أكثر خلال ' + WINDOW + ' يوماً بمعدل أعلى بوضوح من المعتاد في ذلك القسم (p < ' + ALPHA + ').', body);
+    return;
+  }
+  var c = state.alertInfo.cluster;
+  var sev = inv.n >= 6 ? ['شدة عالية', 'alert'] : (inv.n >= 4 ? ['شدة متوسطة', 'warn'] : ['إنذار مبكر', 'info']);
+  var chipRow = H('div', null, null, body);
+  H('span', 'chip ' + sev[1], sev[0], chipRow);
+  H('p', 'alert-title', 'تجمّع محتمل لعدوى مقاوِمة', body);
+  var dl = H('dl', 'facts', null, body);
+  function fact(k, v) { H('dt', null, k, dl); H('dd', null, v, dl); }
+  fact('الجرثومة', ORGS[c.org].name + ' · ' + ORGS[c.org].res);
+  fact('القسم', WARDS[c.ward].name);
+  fact('النافذة', 'اليوم ' + c.startDay + ' إلى ' + state.day);
+  fact('الحالات', inv.n + ' مرضى');
+  fact('عند التنبيه', 'مرصود ' + c.k + ' مقابل متوقع ' + c.lambda.toFixed(2) + ' خلال ' + WINDOW + ' يوماً (' + fmtP(c.p) + ')');
+  var top = inv.candidates[0];
+  if (top && top.p < 0.05) {
+    fact('الاشتباه الأول', top.info.label + ': ' + top.a + ' من ' + top.n + ' حالات مقابل ' + top.b + ' من ' + top.m + ' مريضاً آخر');
+  } else {
+    fact('الاشتباه الأول', 'لم يظهر تعرّض مشترك بدلالة كافية بعد');
+  }
+  H('h3', null, 'إجراءات مقترحة لفريق مكافحة العدوى', body).style.cssText = 'font-size:15px;margin:8px 0 4px';
+  var ul = H('ul', 'actions', null, body);
+  if (top && top.p < 0.05) {
+    if (top.info.type === 'equip') H('li', null, 'مراجعة سجل استخدام وتعقيم ' + top.info.label + ' وأخذ مسحات بيئية منه.', ul);
+    else if (top.info.type === 'room') H('li', null, 'فحص نظافة وتعقيم ' + top.info.label + ' وإجراءات التنظيف بين المرضى.', ul);
+    else H('li', null, 'مراجعة تكليفات الكادر وممارسات النظافة المرتبطة بالتعرّض المشترك.', ul);
+  }
+  H('li', null, 'تعزيز احتياطات التلامس وعزل الحالات المؤكدة في ' + WARDS[c.ward].name + '.', ul);
+  H('li', null, 'تأكيد الحالات مخبرياً وتوسيع التقصّي لمرضى آخرين تعرّضوا للعنصر نفسه.', ul);
+  H('p', 'note', 'اقتراحات لدعم القرار. التأكيد والإجراء النهائي من اختصاص الفريق.', body);
+}
+
+/* ---------- case timeline ---------- */
+function renderTimeline() {
+  var box = $('timelineBody');
+  clear(box);
+  var inv = getInv();
+  if (!inv) {
+    H('div', 'placeholder', 'يظهر مسار الحالات هنا عند صدور تنبيه.', box);
+    return;
+  }
+  var sel = selectedItem(inv);
+  var selType = sel ? itemInfo(sel).type : null;
+  var rows = inv.cases.slice().sort(function (a, b) { return a.iso.day - b.iso.day; }).slice(0, 8);
+  var c = state.alertInfo.cluster;
+  var x0 = Math.max(1, c.startDay - 8), x1 = DAYS;
+  var W = 760, L = 104, R = 18, T = 34, rowH = 48, B = 30, iw = W - L - R, Ht = T + rows.length * rowH + B;
+  function X(d) { return L + (d - x0) / (x1 - x0 + 1) * iw; }
+  var wrap = H('div', 'scroll', null, box);
+  var svg = S('svg', { viewBox: '0 0 ' + W + ' ' + Ht, class: 'chart', role: 'img', 'aria-label': 'مسار كل مريض حالة: الأقسام والغرف والإجراءات بالمعدات ويوم المزرعة الإيجابية' }, wrap);
+  for (var d = Math.ceil(x0 / 5) * 5; d <= x1; d += 5) {
+    S('line', { x1: X(d), x2: X(d), y1: T - 8, y2: Ht - B, style: 'stroke:var(--line)' }, svg);
+    S('text', { x: X(d), y: T - 14, 'text-anchor': 'middle', class: 't' }, svg, String(d));
+  }
+  rows.forEach(function (r, i) {
+    var cy = T + i * rowH + rowH / 2;
+    var set = inv.caseSets[inv.cases.indexOf(r)] || {};
+    if (i % 2 === 1) S('rect', { x: 0, y: cy - rowH / 2, width: W, height: rowH, style: 'fill:var(--surface2);opacity:.45' }, svg);
+    S('text', { x: L - 12, y: cy - 1, 'text-anchor': 'end', class: 'tb mono' }, svg, r.p.id);
+    S('text', { x: L - 12, y: cy + 15, 'text-anchor': 'end', class: 't' }, svg, 'العمر ' + r.p.age);
+    r.p.stays.forEach(function (s) {
+      if (s.to < x0 || s.from > state.day) return;
+      var a = X(Math.max(s.from, x0)), b = X(Math.min(s.to, state.day) + 1);
+      var k = WARD_CLASS[s.ward];
+      S('rect', { x: a, y: cy - 12, width: Math.max(2, b - a - 1), height: 24, rx: 5, style: 'fill:var(--c-' + k + ')' }, svg);
+      if (b - a > 30) S('text', { x: (a + b) / 2, y: cy + 4, 'text-anchor': 'middle', class: 'mono', style: 'fill:var(--on-' + k + ');font-size:12px;font-weight:500' }, svg, s.room);
+    });
+    if (sel && (selType === 'room' || selType === 'staff') && set[sel]) {
+      r.p.exposures.forEach(function (e) {
+        if (e.item !== sel || e.to < x0 || e.from > state.day) return;
+        var a = X(Math.max(e.from, x0)), b = X(Math.min(e.to, state.day) + 1);
+        S('rect', { x: a, y: cy + 15, width: Math.max(2, b - a - 1), height: 4, rx: 2, style: 'fill:var(--alert)' }, svg);
+      });
+    }
+    r.p.exposures.forEach(function (e) {
+      if (e.type !== 'equip' || e.from < x0 || e.from > state.day) return;
+      var px = X(e.from + 0.5), py = cy - 19;
+      var isSel = e.item === sel;
+      var z = isSel ? 8 : 5;
+      S('polygon', {
+        points: px + ',' + (py - z) + ' ' + (px + z) + ',' + py + ' ' + px + ',' + (py + z) + ' ' + (px - z) + ',' + py,
+        style: isSel ? 'fill:var(--alert);stroke:var(--surface);stroke-width:1.5' : 'fill:var(--muted);opacity:.55'
+      }, svg);
+    });
+    var cx = X(r.iso.day + 0.5);
+    S('circle', { cx: cx, cy: cy, r: 9, style: 'fill:var(--alert);stroke:var(--surface);stroke-width:2' }, svg);
+    S('text', { x: cx, y: cy + 5, 'text-anchor': 'middle', style: 'fill:#fff;font-size:14px;font-weight:700' }, svg, '+');
+  });
+  S('line', { x1: X(state.day + 0.5), x2: X(state.day + 0.5), y1: T - 8, y2: Ht - B, style: 'stroke:var(--fg);stroke-dasharray:4 4;opacity:.55' }, svg);
+  S('text', { x: L + iw / 2, y: Ht - 8, 'text-anchor': 'middle', class: 't' }, svg, 'اليوم');
+  var lg = H('div', 'legend', null, box);
+  var s1 = H('span', null, null, lg); H('i', 'sw icu', null, s1); s1.appendChild(document.createTextNode('إقامة (اسم الغرفة داخل الشريط)'));
+  var s2 = H('span', null, null, lg); H('i', 'sw dot', null, s2); s2.appendChild(document.createTextNode('مزرعة إيجابية مقاوِمة'));
+  var s3 = H('span', null, null, lg); H('i', 'sw dia', null, s3); s3.appendChild(document.createTextNode('إجراء بمعدّة (الأحمر = العنصر المحدّد)'));
+  var s4 = H('span', null, null, lg); H('i', 'sw ul', null, s4); s4.appendChild(document.createTextNode('تعرّض لغرفة أو كادر محدّد'));
+}
+
+/* ---------- ranking ---------- */
+function meter(parent, label, a, n, cls) {
+  H('span', null, label, parent);
+  var t = H('div', 'trk', null, parent);
+  var f = H('div', 'fill ' + cls, null, t);
+  f.style.width = (n ? Math.round(a / n * 100) : 0) + '%';
+  H('span', 'num', a + ' من ' + n, parent);
+}
+
+function renderRank() {
+  var box = $('rank');
+  clear(box);
+  var inv = getInv();
+  if (!inv) {
+    H('div', 'placeholder', 'يظهر ترتيب المصادر المحتملة عند صدور تنبيه.', box);
+    return;
+  }
+  var sel = selectedItem(inv);
+  var list = inv.candidates.slice(0, 5);
+  if (!list.length) {
+    H('div', 'placeholder', 'لا يوجد تعرّض مشترك بين حالتين أو أكثر حتى الآن.', box);
+    return;
+  }
+  list.forEach(function (c, i) {
+    var b = H('button', 'rank-row' + (c.item === sel ? ' sel' : ''), null, box);
+    b.type = 'button';
+    b.setAttribute('data-item', c.item);
+    var top = H('div', 'rr-top', null, b);
+    H('span', 'rr-n', String(i + 1), top);
+    var nm = H('span', 'rr-name', null, top);
+    H('span', 'chip mute', TYPE_LABEL[c.info.type], nm);
+    H('strong', null, c.info.label, nm);
+    H('code', null, c.item, nm);
+    if (i === 0 && c.p < 0.05) H('span', 'chip alert', 'الأرجح', nm);
+    H('span', 'rr-p', fmtP(c.p), top);
+    var m = H('div', 'rr-meters', null, b);
+    meter(m, 'الحالات', c.a, c.n, 'a');
+    meter(m, 'غير الحالات', c.b, c.m, 'm');
+  });
+  H('p', 'note', 'الترتيب بحسب اختبار فيشر الدقيق. وجود عنصر أول لا يثبت أنه السبب.', box);
+}
+
+/* ---------- exposure network ---------- */
+function renderNet() {
+  var box = $('netBody');
+  clear(box);
+  var inv = getInv();
+  if (!inv) {
+    H('div', 'placeholder', 'تظهر الشبكة هنا عند صدور تنبيه.', box);
+    return;
+  }
+  var items = inv.candidates.slice(0, 6);
+  if (!items.length) {
+    H('div', 'placeholder', 'لا توجد تعرّضات مشتركة لعرضها.', box);
+    return;
+  }
+  var sel = selectedItem(inv);
+  var cases = inv.cases.slice().sort(function (a, b) { return a.iso.day - b.iso.day; }).slice(0, 8);
+  var W = 760, T = 28, caseGap = 46, itemGap = 52;
+  var Ht = T * 2 + Math.max(cases.length * caseGap, items.length * itemGap);
+  var cx = 120, px = 470, pw = 190;
+  var wrap = H('div', 'scroll', null, box);
+  var svg = S('svg', { viewBox: '0 0 ' + W + ' ' + Ht, class: 'chart', role: 'img', 'aria-label': 'شبكة تربط المرضى الحالات بالعناصر التي تعرضوا لها' }, wrap);
+  function cy(i) { return T + (Ht - 2 * T) * (i + 0.5) / cases.length; }
+  function iy(j) { return T + (Ht - 2 * T) * (j + 0.5) / items.length; }
+  var order = items.map(function (it, j) { return j; }).sort(function (a, b) { return (items[a].item === sel ? 1 : 0) - (items[b].item === sel ? 1 : 0); });
+  order.forEach(function (j) {
+    var it = items[j];
+    var on = it.item === sel;
+    cases.forEach(function (c, i) {
+      var set = inv.caseSets[inv.cases.indexOf(c)] || {};
+      if (!set[it.item]) return;
+      S('line', { x1: cx + 16, y1: cy(i), x2: px, y2: iy(j), style: on ? 'stroke:var(--alert);stroke-width:2.5' : 'stroke:var(--muted);stroke-width:1.2;opacity:.35' }, svg);
+    });
+  });
+  cases.forEach(function (c, i) {
+    S('text', { x: cx - 24, y: cy(i) + 5, 'text-anchor': 'end', class: 'tb mono' }, svg, c.p.id);
+    S('circle', { cx: cx, cy: cy(i), r: 14, style: 'fill:var(--c-' + WARD_CLASS[c.iso.ward] + ');stroke:var(--surface);stroke-width:2' }, svg);
+  });
+  items.forEach(function (it, j) {
+    var on = it.item === sel;
+    var g = S('g', { 'data-item': it.item, tabindex: '0', role: 'button', 'aria-label': it.info.label + '، ' + it.a + ' من ' + it.n + ' حالات', style: 'cursor:pointer' }, svg);
+    S('rect', { x: px, y: iy(j) - 17, width: pw, height: 34, rx: 17, style: on ? 'fill:var(--alert)' : 'fill:var(--surface2);stroke:var(--line)' }, g);
+    S('text', { x: px + pw / 2, y: iy(j) + 5, 'text-anchor': 'middle', style: on ? 'fill:#fff;font-size:14px;font-weight:600' : 'fill:var(--fg);font-size:14px;font-weight:600' }, g, it.info.label);
+    S('text', { x: px + pw + 12, y: iy(j) + 5, class: 't' }, g, it.a + '/' + it.n);
+  });
+}
+
+/* ---------- main render and playback ---------- */
+function render() {
+  renderControls();
+  renderKpis();
+  renderCurve();
+  renderAlert();
+  renderTimeline();
+  renderRank();
+  renderNet();
+}
+
+function stop() {
+  state.playing = false;
+  if (state.timer) { clearInterval(state.timer); state.timer = null; }
+}
+function setDay(d) {
+  state.day = Math.max(1, Math.min(DAYS, d));
+  if (state.alertInfo && state.day >= state.alertInfo.day) state.pausedForAlert = true;
+}
+function tick() {
+  state.day++;
+  if (state.day >= DAYS) { state.day = DAYS; stop(); }
+  else if (state.alertInfo && !state.pausedForAlert && state.day >= state.alertInfo.day) { state.pausedForAlert = true; stop(); }
+  render();
+}
+function play() {
+  if (state.day >= DAYS) { state.day = 1; state.pausedForAlert = false; state.selected = null; }
+  state.playing = true;
+  state.timer = setInterval(tick, state.speed);
+}
+function loadScenario(outbreak) {
+  stop();
+  state.outbreak = outbreak;
+  state.data = generate(outbreak, state.seed);
+  state.alertInfo = firstAlert(state.data);
+  state.day = 1;
+  state.pausedForAlert = false;
+  state.selected = null;
+  render();
+}
+
+function selectItem(node) {
+  var item = node.getAttribute('data-item');
+  if (!item) return;
+  state.selected = item;
+  render();
+  var again = document.querySelector('#rank [data-item="' + item + '"]');
+  if (again && document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-item') === item) again.focus();
+}
+
+$('playBtn').addEventListener('click', function () {
+  if (state.playing) stop(); else play();
+  render();
+});
+$('resetBtn').addEventListener('click', function () { loadScenario(state.outbreak); });
+$('daySlider').addEventListener('input', function () { stop(); setDay(parseInt(this.value, 10)); render(); });
+$('jumpBtn').addEventListener('click', function () { stop(); if (state.alertInfo) setDay(state.alertInfo.day); render(); });
+$('speed').addEventListener('change', function () {
+  state.speed = parseInt(this.value, 10);
+  if (state.playing) { clearInterval(state.timer); state.timer = setInterval(tick, state.speed); }
+});
+$('scOutbreak').addEventListener('click', function () { loadScenario(true); });
+$('scNone').addEventListener('click', function () { loadScenario(false); });
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest ? e.target.closest('[data-item]') : null;
+  if (t) selectItem(t);
+});
+document.addEventListener('keydown', function (e) {
+  var t = e.target;
+  if (e.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-item') && t.tagName !== 'BUTTON') { selectItem(t); return; }
+  var tag = t && t.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
+  if (e.key === ' ') { e.preventDefault(); if (state.playing) stop(); else play(); render(); }
+  else if (e.key === 'ArrowRight') { stop(); setDay(state.day + 1); render(); }
+  else if (e.key === 'ArrowLeft') { stop(); setDay(state.day - 1); render(); }
+});
+
+loadScenario(true);
+</script>
+
+</html>
